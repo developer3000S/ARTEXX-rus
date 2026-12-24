@@ -1,9 +1,4 @@
-// Package enrich is the engine-side (non-AI) asset auto-completion layer described
-// in docs/资产模型与自动关联设计.md §5: an async worker pool that resolves domains
-// (dnsx) and probes web assets (HTTP, through the recording proxy) and writes the
-// results back into the asset graph — creating IP/port nodes, resolves/exposes
-// edges, and filling attrs.dns / attrs.http. DNS is ungated; HTTP probing is gated
-// by RoE (§5.2).
+// Package enrich — это механизм автозаполнения ассетов на стороне движка (без ИИ), описанный в docs/资产模型与自动关联设计.md §5: асинхронный пул воркеров, который разрешает домены (dnsx) и проверяет веб-ассеты (HTTP через прокси записи) и записывает результаты обратно в граф ассетов — создавая узлы IP/порт, рёбра resolve/expose и заполняя attrs.dns / attrs.http. DNS неограничен; HTTP-пробинг ограничен по правилам RoE (§5.2).
 package enrich
 
 import (
@@ -28,24 +23,24 @@ import (
 type jobKind int
 
 const (
-	jobDNS  jobKind = iota // resolve a domain
-	jobHTTP                // probe a web asset (site)
+	jobDNS  jobKind = iota // разрешить домен
+	jobHTTP                // проверить веб-ассет (сайт)
 )
 
 type job struct {
 	kind jobKind
-	id   int64  // asset id (domain for DNS, site for HTTP)
-	arg  string // host (DNS) or url (HTTP)
-}
+	id   int64  // id ассета (домен для DNS, сайт для HTTP)
+	arg  string // хост (DNS) или url (HTTP)
+)
 
-// Engine owns the resolver, the proxy-routed HTTP client, and the worker pool.
+// Engine владеет резолвером, проксируемым через прокси HTTP-клиентом и пулом воркеров.
 type Engine struct {
 	as     *db.AssetStore
 	resolv *dnsx.DNSX
 	client *http.Client
 
 	jobs   chan job
-	cool   sync.Map // dedup/cooldown: "kind:id" -> time.Time (last run)
+	cool   sync.Map // дедуп/охлаждение: "kind:id" -> time.Time (последний запуск)
 	once   sync.Once
 	closed chan struct{}
 }
@@ -56,10 +51,11 @@ const (
 	queueSize   = 1024
 )
 
-// New builds the engine. proxy() returns the recording-proxy address to route HTTP
-// probes through (so they land in the traffic store), evaluated per request so the
-// runtime traffic-capture toggle takes effect live; "" = direct. Returns a usable
-// engine even if the resolver fails to init (DNS becomes a no-op).
+// New создаёт движок. proxy() возвращает адрес прокси записи для маршрутизации HTTP-
+// пробингов через (так чтобы они попадали в хранилище трафика), вычисляется на каждый
+// запрос, поэтому переключатель захвата трафика действует в режиме реального времени;
+// "" = прямой. Возвращает пригодный к использованию движок даже если резолвер не
+// удалось инициализировать (DNS становится no-op).
 func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
 	if workers <= 0 {
 		workers = 4
@@ -71,7 +67,7 @@ func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
 		Timeout:       4 * time.Second,
 	})
 	if err != nil {
-		log.Printf("[enrich] dnsx 初始化失败，DNS 解析停用：%v", err)
+		log.Printf("[enrich] dnsx не удалось инициализировать, DNS-разрешение отключено：%v", err)
 		resolv = nil
 	}
 	e := &Engine{
@@ -87,10 +83,10 @@ func New(as *db.AssetStore, proxy func() string, workers int) *Engine {
 	return e
 }
 
-// buildClient returns an HTTP client that dials via the recording proxy (resolved
-// per-request via proxy(), so the traffic-capture toggle applies live) and skips
-// TLS verification (the proxy re-signs with its MITM CA; targets are often
-// self-signed — this is a pentest probe).
+// buildClient возвращает HTTP-клиент, который устанавливает соединение через прокси
+// записи (разрешаемый на каждый запрос через proxy(), поэтому переключатель захвата
+// трафика применяется в режиме реального времени) и пропускает проверку TLS (прокси
+// повторно подписывает своим MITM CA; цели часто самоподписанные — это пробник тестирования на проникновение).
 func buildClient(proxy func() string) *http.Client {
 	tr := &http.Transport{
 		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
@@ -101,7 +97,7 @@ func buildClient(proxy func() string) *http.Client {
 		tr.Proxy = func(*http.Request) (*url.URL, error) {
 			p := proxy()
 			if p == "" {
-				return nil, nil // direct
+				return nil, nil // прямой
 			}
 			return url.Parse(p)
 		}
@@ -109,16 +105,16 @@ func buildClient(proxy func() string) *http.Client {
 	return &http.Client{
 		Transport: tr,
 		Timeout:   httpTimeout,
-		// cap redirects; keep them within scope by re-checking at probe time
+		// ограничить редиректы; держать их в пределах области видимости, повторно проверяя на этапе пробинга
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 
-// ResolveDomain enqueues a DNS resolution for a domain asset (ungated). host is the
-// FQDN. No-op for an empty engine.
+// ResolveDomain ставит в очередь DNS-разрешение для доменного ассета (неограничено).
+// host — это FQDN. Нет операции для пустого движка.
 func (e *Engine) ResolveDomain(id int64, host string) { e.enqueue(job{jobDNS, id, host}) }
 
-// ProbeSite enqueues an HTTP probe for a web-asset (site). rawURL is the site URL.
+// ProbeSite ставит в очередь HTTP-пробинг для веб-ассета (сайта). rawURL — это URL сайта.
 func (e *Engine) ProbeSite(id int64, rawURL string) { e.enqueue(job{jobHTTP, id, rawURL}) }
 
 func (e *Engine) enqueue(j job) {
@@ -127,14 +123,14 @@ func (e *Engine) enqueue(j job) {
 	}
 	select {
 	case e.jobs <- j:
-	default: // queue full → drop (best-effort enrichment)
-		log.Printf("[enrich] 队列已满，丢弃任务 kind=%d id=%d", j.kind, j.id)
+	default: // очередь переполнена → удалить задачу (лучшее усилие обогащения)
+		log.Printf("[enrich] Очередь переполнена, задача удалена kind=%d id=%d", j.kind, j.id)
 	}
 }
 
 func id0(id int64) bool { return id <= 0 }
 
-// Close stops the workers (idempotent).
+// Close останавливает воркеры (идемпотентно).
 func (e *Engine) Close() {
 	if e == nil {
 		return
@@ -161,7 +157,7 @@ func (e *Engine) worker() {
 	}
 }
 
-// onCooldown returns true (skip) if this (kind,id) ran within the cooldown window.
+// onCooldown возвращает true (пропустить), если эта (kind,id) уже запускалась в окне отката.
 func (e *Engine) onCooldown(j job) bool {
 	key := string(rune(j.kind)) + ":" + itoa(j.id)
 	if v, ok := e.cool.Load(key); ok {
@@ -177,6 +173,8 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // ---- DNS ----
 
+var reTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
 func (e *Engine) doDNS(id int64, host string) {
 	if e.resolv == nil {
 		return
@@ -186,14 +184,14 @@ func (e *Engine) doDNS(id int64, host string) {
 		return
 	}
 	ips := uniq(append(append([]string{}, data.A...), data.AAAA...))
-	// Upsert resolved IPs into the asset store.
+	// Обновить/вставить найденные IP в хранилище ассетов.
 	for _, ip := range ips {
 		_, _ = e.as.UpsertIP(db.UpsertIPReq{
 			IP:           ip,
 			BoundDomains: []string{host},
 		})
 	}
-	// Record A records as subdomains if host looks like a subdomain.
+	// Записать A-записи как субдомены, если хост выглядит как субдомен.
 	for _, a := range data.A {
 		_, _ = e.as.UpsertSubdomain(db.UpsertSubdomainReq{
 			Domain:      host,
@@ -219,8 +217,6 @@ func (e *Engine) doDNS(id int64, host string) {
 
 // ---- HTTP probe ----
 
-var reTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-
 func (e *Engine) doHTTP(id int64, rawURL string) {
 	host := hostOf(rawURL)
 	if host == "" {
@@ -236,7 +232,7 @@ func (e *Engine) doHTTP(id int64, rawURL string) {
 		return
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // cap 1 MiB
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // ограничить 1 MiB
 	statusCode := resp.StatusCode
 	bodyLen := int64(len(body))
 	title := extractTitle(body)

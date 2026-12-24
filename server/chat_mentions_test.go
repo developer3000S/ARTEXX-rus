@@ -21,11 +21,11 @@ import (
 func TestChatMentionParsing(t *testing.T) {
 	refs, err := parseChatMentions("分析@[漏洞#12 同名] 与 @[接口#34 GET /api] @[漏洞#12 重复] user@example.com @漏洞")
 	if err != nil || len(refs) != 2 || refs[0].Kind != "finding" || refs[1].ID != 34 {
-		t.Fatalf("refs=%+v err=%v", refs, err)
+		t.Fatalf("ссылки=%+v ошибка=%v", refs, err)
 	}
 	for _, msg := range []string{"@[漏洞#0]", "@[漏洞#999999999999999999999999]"} {
 		if _, err := parseChatMentions(msg); err == nil {
-			t.Fatalf("accepted %q", msg)
+			t.Fatalf("принято %q", msg)
 		}
 	}
 	var msg strings.Builder
@@ -33,10 +33,10 @@ func TestChatMentionParsing(t *testing.T) {
 		fmt.Fprintf(&msg, "@[资产#%d] ", i)
 	}
 	if _, err := parseChatMentions(msg.String()); err == nil {
-		t.Fatal("accepted more than 10 references")
+		t.Fatal("принято более 10 ссылок")
 	}
 	if actual, err := composeChatMentionMessage(nil, "普通消息 user@example.com @漏洞"); err != nil || actual != "普通消息 user@example.com @漏洞" {
-		t.Fatalf("plain chat changed: %s %v", actual, err)
+		t.Fatalf("обычный чат изменён: %s %v", actual, err)
 	}
 }
 
@@ -64,28 +64,28 @@ func TestChatMentionPagination(t *testing.T) {
 	seen := map[string]bool{}
 	for pageNum := 0; ; pageNum++ {
 		if pageNum > 3 {
-			t.Fatal("pagination did not terminate")
+			t.Fatal("пагинация не завершилась")
 		}
 		page, err := pg.SearchChatMentionsPage(t.Context(), "", query, cursor)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(page.Items) > 20 {
-			t.Fatal("page exceeded limit")
+			t.Fatal("страница превысила лимит")
 		}
 		for _, item := range page.Items {
 			key := fmt.Sprintf("%s:%d", item.Kind, item.ID)
 			if seen[key] {
-				t.Fatalf("duplicate %s", key)
+				t.Fatalf("дубликат %s", key)
 			}
 			seen[key] = true
 		}
 		if pageNum == 0 {
 			if page.NextCursor == "" {
-				t.Fatal("missing next page")
+				t.Fatal("отсутствует следующая страница")
 			}
 			if _, err := pg.SearchChatMentionsPage(t.Context(), "", "changed", page.NextCursor); !errors.Is(err, db.ErrInvalidChatMentionCursor) {
-				t.Fatalf("accepted stale cursor: %v", err)
+				t.Fatalf("принят устаревший курсор: %v", err)
 			}
 		}
 		cursor = page.NextCursor
@@ -94,11 +94,11 @@ func TestChatMentionPagination(t *testing.T) {
 		}
 	}
 	if len(seen) != 45 {
-		t.Fatalf("lost records: %d", len(seen))
+		t.Fatalf("потеряны записи: %d", len(seen))
 	}
 	page, err := pg.SearchChatMentionsPage(t.Context(), "finding", fmt.Sprint(fid), "")
 	if err != nil || len(page.Items) == 0 || page.Items[0].ID != fid {
-		t.Fatalf("exact id not first: %+v %v", page, err)
+		t.Fatalf("точный id не первым: %+v %v", page, err)
 	}
 	next, err := pg.SearchChatMentionsPage(t.Context(), "finding", fmt.Sprint(fid), page.NextCursor)
 	if err != nil {
@@ -106,20 +106,20 @@ func TestChatMentionPagination(t *testing.T) {
 	}
 	for _, item := range next.Items {
 		if item.ID == fid {
-			t.Fatal("exact id repeated on second page")
+			t.Fatal("точный id повторён на второй странице")
 		}
 	}
 	w := httptest.NewRecorder()
 	s.searchChatMentions(w, httptest.NewRequest("GET", "/api/chat/mentions?cursor=invalid", nil))
 	if w.Code != 400 {
-		t.Fatalf("bad cursor: %d", w.Code)
+		t.Fatalf("неверный курсор: %d", w.Code)
 	}
 }
 
 func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
-		t.Skipf("postgres unavailable (%v) — skipping", err)
+		t.Skipf("postgres недоступен (%v) — пропуск", err)
 	}
 	defer m.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -163,7 +163,7 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 		return w
 	}
 	if w := send("@[漏洞#9223372036854775807]"); w.Code != 400 {
-		t.Fatalf("invalid ref accepted: %d %s", w.Code, w.Body)
+		t.Fatalf("недопустимая ссылка принята: %d %s", w.Code, w.Body)
 	}
 	node, _ := task.Store.GetNode(iid)
 	items, _, _ := task.Store.ActivityList(&iid, 0, 100)
@@ -178,10 +178,10 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	case req := <-requests:
 		blob, _ := json.Marshal(req.Messages)
 		if !strings.Contains(string(blob), "worker-hidden-proof") || !strings.Contains(string(blob), "用户引用的记录快照") {
-			t.Fatalf("worker missing reference details: %s", blob)
+			t.Fatalf("отсутствуют детали ссылки: %s", blob)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("worker did not receive a model request")
+		t.Fatal("работник не получил запрос модели")
 	}
 	drain, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()

@@ -19,15 +19,15 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// isFKViolation reports whether err is a Postgres foreign-key violation (SQLSTATE
-// 23503) — e.g. an activity insert whose exploration_id has no parent row.
+// isFKViolation сообщает, является ли err нарушением внешнего ключа Postgres (SQLSTATE
+// 23503) — например, вставка действия, у чьего exploration_id нет родительской строки.
 func isFKViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// dropReason classifies why an activity write was dropped, so the log can be
-// grouped/analysed by cause rather than by raw error text.
+// dropReason классифицирует, почему запись активности была удалена, чтобы логи
+// могли группироваться по причине, а не по сырому тексту ошибок.
 func dropReason(err error) string {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -43,17 +43,18 @@ func dropReason(err error) string {
 	return "write_error"
 }
 
-// bumpDrop increments and returns the running count of dropped (unpersistable)
-// activity records for a task. Concurrent planner + worker emits race here, so the
-// counter is an atomic behind sync.Map. The count in the log shows loss scale at a
-// glance instead of forcing a grep-and-count.
+// bumpDrop увеличивает и возвращает текущий счетчик удаленных (несохраняемых)
+// записей активности для задачи. Одновременный planner + worker создает здесь
+// гонку, поэтому счетчик — атомарный за sync.Map. Число в логе показывает масштаб
+// потерь на один взгляд, не заставляя делать grep-and-count.
 func (e *Engine) bumpDrop(taskID string) int64 {
 	v, _ := e.dropCnt.LoadOrStore(taskID, new(int64))
 	return atomic.AddInt64(v.(*int64), 1)
 }
 
-// preview collapses newlines and trims s to a short rune-safe snippet for one-line
-// log output (avoids dumping a multi-KB summary/detail into the log).
+// preview обрезает переносы строк и обрезает s до короткого рун-безопасного
+// фрагмента для однострочного вывода лога, избегая вывода свода summary/detail
+// размером многоКБ.
 func preview(s string, n int) string {
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
@@ -74,22 +75,22 @@ const (
 	workControlWaitTimeout = 30 * time.Second
 )
 
-var errWorkControlConflict = errors.New("work control conflict")
+var errWorkControlConflict = errors.New("конфликт управления работой")
 
-// retryableWorkerModelError excludes errors already handled by the task router.
-// In particular, a quota error after partial streaming advances the task cursor
-// for the next LLM call but must not replay this whole intent on the backup.
+// retryableWorkerModelError исключает ошибки, уже обработанные task router.
+// В частности, квота-ошибка после частичной потоковой передачи продвигает курсор
+// задачи на следующий LLM-вызов, но не должна повторять весь intent на бэкапе.
 func retryableWorkerModelError(reason harness.TerminalReason, err error) bool {
 	return reason == harness.ReasonModelError && !isTaskLLMRuntimeError(err)
 }
 
-// Engine drives the event-driven exploration loop with real LLM agents
-// (docs §4.3/§4.4): on asset/exploration-graph change (debounced) it wakes the
-// planner, which reads the route, queries assets, judges goals and emits intents;
-// N concurrent work agents claim intents and execute them. There is no
-// simulation mode — an LLM provider is required. The planner/worker can be
-// (re)installed at runtime (LLM configured from the UI); the loops always run
-// but idle until an LLM is set.
+// Engine управляет событийным циклом исследования с реальными LLM-агентами
+// (docs §4.3/§4.4): при изменении asset/exploration-graph (debounced) он
+// пробуждает планировщик, который читает маршрут, запрашивает assets, оценивает
+// цели и порождает интенты; N параллельных рабочих агентов забирают интенты и
+// выполняют их. Режим симуляции отсутствует — требуется LLM-провайдер. Планировщик/рабочего
+// можно (пер)установить во время выполнения (LLM настроен из UI); циклы всегда
+// работают, но простаивают до настройки LLM.
 type Engine struct {
 	m        *Manager
 	debounce time.Duration

@@ -15,13 +15,11 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// wireAgentAugment connects the PG agent_visibility table into the agent runtime:
-// an agent's visible skills are loaded from the filesystem and packed into one
-// Skill meta-tool; its visible stdio MCP servers are spawned and expanded to
-// mcp__server__tool. skillDir is the root directory of all skill subdirectories.
-// hostTools, if set, returns runtime host tools (currently the traffic tools when
-// capture is on) to add to EVERY agent's base list — the DB tools table then
-// filters them per-agent binding. Empty/nil → no host tools this run (capture off).
+// wireAgentAugment将 PG agent_visibility 表接入到 agent 运行时中:
+// 代理可见的技能从文件系统加载并打包为单个 Skill 元工具; 其可见的 stdio MCP 服务器被启动并展开为
+// mcp__server__tool. skillDir 是所有技能子目录的根目录.
+// hostTools 若设置, 会将运行时宿主工具(当 capture 开启时为流量工具)添加到每个代理的基础列表 — DB 工具表随后
+// 按代理绑定对其进行过滤. 空/nil → 本次运行无宿主工具(capture 关闭).
 func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string)) {
 	agent.ToolAugment = func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
 		a, err := pg.GetAgentByKey(agentKey)
@@ -41,7 +39,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			if allReg, err := skill.LoadDir(skillDir); err == nil && allReg != nil {
 				reg = skill.NewRegistry()
 				for _, s := range allReg.List() {
-					// match by directory name (Base of Dir), not by skill display Name
+					// 按目录名(Base of Dir)匹配, 而非技能的显示名称(Name)
 					if s.Dir != "" && nameSet[filepath.Base(s.Dir)] {
 						reg.Add(s)
 					}
@@ -51,8 +49,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 			}
 		}
-		// A server named by any visible skill's `mcps:` is skill-gated: its tools
-		// are deferred + locked (not in the global block) until that skill loads.
+		// 由任何可见技能的 `mcps:` 字段命名的服务器会被技能锁定: 其工具会被延迟并锁定(不在全局块中), 直到该技能加载.
 		gated := map[string]bool{}
 		if reg != nil {
 			for _, s := range reg.List() {
@@ -63,9 +60,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		}
 
 		// --- mcp: connect enabled servers that are directly visible to this agent
-		// OR skill-gated (named in a visible skill's mcps field). Directly-visible
-		// and NOT gated → global (unlocked from session start). Skill-gated →
-		// deferred until that skill is invoked (regardless of direct visibility).
+		// OR 技能锁定(在可见技能的 mcps 字段中命名的服务器). 直接可见且
+		// 未被锁定 → 全局(会话开始时解锁). 技能锁定 →
+		// 延迟到该技能被调用时才解锁(无论是否直接可见).
 		var closers []io.Closer
 		serverTools := map[string][]string{} // server name → its tool names
 		var allNames, globalNames []string
@@ -108,8 +105,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			}
 		}
 
-		// Shared call-gate: global MCP tools are unlocked from the start; skill-gated
-		// ones are unlocked when their skill loads (or replayed from history — C2).
+		// Shared call-gate: 全局 MCP 工具会话开始即解锁; 技能锁定工具在其技能加载时解锁(或从历史记录重放 — C2).
 		unlock := actool.NewUnlockSet(globalNames...)
 		unlockSkill := func(skillName string) {
 			if reg == nil {
