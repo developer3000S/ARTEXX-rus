@@ -14,7 +14,7 @@ type FindingRecorder interface {
 
 // Tool-use guidance is appended without replacing the user's editable prompt.
 // It does not require capture or claim that unavailable traffic tools exist.
-const findingTrafficGuidance = "\n\n**漏洞流量证据（可选）**：调用 report_finding 上报漏洞时，如有已查看并确认支持漏洞结论的 HTTP 请求/响应，可用 traffic_refs 按复现顺序绑定真实 ID；域名和时间只作候选筛选，不推定关联。TCP 等非 HTTP 漏洞、未采集或无确切匹配时省略或传 []，在 evidence 保留命令输出、日志等其他可验证证据，建议说明未绑定原因。不要猜测 ID，也不要仅为补包重复探测。"
+const findingTrafficGuidance = "\n\n**Доказательство трафика уязвимости (опционально)**：при вызове report_finding для передачи уязвимости，если есть просмотренные и подтверждённые HTTP-запросы/ответы, поддерживающие вывод об уязвимости，можно использовать traffic_refs в порядке воспроизведения, привязывая реальные ID；доменные имена и временные метки используются только как кандидаты для фильтрации, без предположений о связанностиTCP и другие не-HTTP уязвимости, не собранные или без точного совпадения, исключаются (пропускаются) или передаются []，в evidence сохраняются вывод команд, логи и другие проверяемые доказательства, рекомендуется указать причину отсутствия привязкине следует угадывать ID, а также не следует повторять probe только для дополнения пакета."
 
 func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = r }
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }

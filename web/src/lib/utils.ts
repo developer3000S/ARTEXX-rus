@@ -5,16 +5,18 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// 抽屉/对话框(Sheet/Dialog)的 onInteractOutside 关闭判定辅助。
+// Radix overlay close-detection helper for Sheet/Dialog onInteractOutside.
 //
-// 背景:抽屉内的 Radix 弹层(Select 下拉、DropdownMenu、Popover 等)会 portal 到抽屉
-// 之外。开着弹层时点遮罩/抽屉外想收起它,这一次 pointerdown 会被 Select 和 Sheet 两个
-// DismissableLayer 同时处理;Select 先关闭且是 discrete 事件、React 会同步 flush,于是
-// 轮到 Sheet 的处理器时弹层的 data-state 早已翻成 closed —— 在"当下"检测弹层是否打开
-// 天然不可靠(实测已验证)。
+// Background: Radix overlay (Select dropdown, DropdownMenu, Popover etc.) portal
+// outside the drawer. When open and clicking the mask/drawer outside to collapse it,
+// the pointerdown is handled simultaneously by both Select and Sheet's DismissableLayer;
+// Select closes first with a discrete event, React flushes synchronously, then by the time
+// Sheet's handler runs the overlay's data-state has already turned to closed —
+// naturally unreliable for detecting "is the overlay open right now" (verified by real-test).
 //
-// 正确做法:Radix 的 pointerdown 监听在冒泡阶段;我们在 capture 阶段(早于它)先把
-// "此刻有没有弹层开着"记录下来,onInteractOutside 再读这个记录值来决定是否放行关闭。
+// Correct approach:Radix's pointerdown listener operates in the bubbling phase;
+// we record "whether there's an overlay open right now" in the capture phase (before it),
+// and onInteractOutside then reads this recorded value to decide whether to allow close.
 function isRadixOverlayOpenNow(): boolean {
   if (typeof document === "undefined") return false;
   return !!document.querySelector(

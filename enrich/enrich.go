@@ -31,7 +31,7 @@ type job struct {
 	kind jobKind
 	id   int64  // id ассета (домен для DNS, сайт для HTTP)
 	arg  string // хост (DNS) или url (HTTP)
-)
+}
 
 // Engine владеет резолвером, проксируемым через прокси HTTP-клиентом и пулом воркеров.
 type Engine struct {
